@@ -64,6 +64,8 @@ function rows(b) {
       // contexto de la HORA DE LA SESIÓN (opcional: los reportes viejos no lo traen y se aceptan igual)
       // sh: lo que mostraba la app (m) · v: versión · tn: marea 0–1 · ws: viento (kn) · wk: tipo de viento · at: cuándo se envió
       ...(num(e.sh) && e.sh >= 0 && e.sh < 15 ? { sh: Math.round(e.sh * 100) / 100 } : {}),
+      // sg: lo que habría mostrado el cálculo con la forma real de la playa (modo sombra)
+      ...(num(e.sg) && e.sg >= 0 && e.sg < 15 ? { sg: Math.round(e.sg * 100) / 100 } : {}),
       ...(num(e.v) && e.v >= 1 && e.v < 10000 ? { v: Math.round(e.v) } : {}),
       ...(num(e.tn) && e.tn >= 0 && e.tn <= 1 ? { tn: Math.round(e.tn * 100) / 100 } : {}),
       ...(num(e.ws) && e.ws >= 0 && e.ws < 100 ? { ws: Math.round(e.ws) } : {}),

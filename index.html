@@ -2136,6 +2136,15 @@ const ALL_SPOTS = {
     // (antes 0,65 y 1,6: suponía que con marea baja asoma la roca, y no es así). Se afina con los reportes.
     tideBest: 0.5, tideW: 0.4,
     rockLow: false,         // con marea baja la roca NO queda expuesta: sin avisos de «la roca queda cerca»
+    // forma real (MODO SOMBRA: se calcula y se guarda en los reportes, pero NO se muestra todavía).
+    // normal: hacia dónde mira la costa de la zona (para la refracción; 265, igual que Aguas Blancas) ·
+    // point: desde qué dirección empieza la sombra de la punta de roca · depth: profundidad donde se mira la llegada (m) ·
+    // open: grados para pasar de «justo en el borde de la punta» a «todo expuesto» · b0: cuánto dobla el swell detrás de la punta ·
+    // k: nivel general. Ajustado con el dato del agua «El Abanico tiene un tamaño parecido a Aguas Blancas»:
+    // con swell del suroeste (215°–245°, períodos de 8 a 18 s) queda entre 0,93 y 1,05 veces Aguas Blancas.
+    // (Antes: point 243 —medido en la foto desde la esquina— y normal 285 hacían que casi todo el swell del suroeste
+    // llegara «por detrás» de la punta y el tamaño cambiara mucho con el período; k 1,83 lo compensaba con un nivel inflado.)
+    geo: { normal: 265, point: 205, depth: 20, open: 20, b0: 12, k: 1.12 },
     mapPt: [200, 112]
   },
   aguas: {
@@ -2398,6 +2407,35 @@ function windType(d, s) {
   return { k: "Del mar", c: "--r-poor", q: s < 6 ? -0.5 : s < 12 ? -1.5 : -2.5 };
 }
 
+// ---- Forma real de la playa (MODO SOMBRA) ----
+// Cuánto de cada swell llega a la rompiente, con física en vez de un número a ojo:
+//  1) refracción (Snell): de mar abierto a «depth» metros el swell gira hacia la costa (más el de período largo);
+//  2) abertura de rayos: al girar, la energía se reparte en más frente de ola (Kr = √(cos α0 / cos α));
+//  3) sombra de la punta: si llega desde detrás de la punta, solo entra lo que dobla alrededor (difracción).
+// Se promedia en ±24° porque un swell real no viene de una sola dirección.
+const kOfT = (T, h) => { const w = 2 * Math.PI / T; let k = w * w / 9.81; for (let n = 0; n < 30; n++) k = w * w / (9.81 * Math.tanh(k * h)); return k; };
+function geoF(th, T, G) {
+  if (!(T > 0)) return 0;
+  const R = Math.PI / 180, C0 = 9.81 * T / (2 * Math.PI), C = (2 * Math.PI / T) / kOfT(T, G.depth);
+  let S = 0, W = 0;
+  for (let dd = -24; dd <= 24; dd += 4) {
+    const w = Math.exp(-0.5 * (dd / 12) ** 2); W += w;
+    const a0 = ((th + dd - G.normal) % 360 + 540) % 360 - 180;        // ángulo con la costa en mar abierto
+    if (Math.abs(a0) >= 89) continue;                                  // viene de tierra o rasante: no llega
+    const a1 = Math.asin(Math.sin(a0 * R) * C / C0) / R;               // ángulo frente a la punta (Snell)
+    const kr = Math.sqrt(Math.cos(a0 * R) / Math.cos(a1 * R));         // abertura de rayos
+    const gam = ((G.normal + a1 - G.point) % 360 + 540) % 360 - 180;   // >0 expuesto, <0 detrás de la punta
+    const kd = gam >= 0 ? 0.5 + 0.5 * smooth(0, G.open, gam) : 0.5 * Math.exp(gam / clamp(G.b0 + 1.5 * (T - 8), 8, 30));
+    S += w * kr * kd;
+  }
+  return S / W;
+}
+// tamaño en la rompiente con la forma real (mismas partes que surfParts; incluye CAL y el nivelado k)
+function geoHb(sws, ww, G) {
+  const parts = [...sws.map(s => [s, 1]), [ww, 0.6]].filter(([s]) => s.h > 0.05 && s.p > 0);
+  return G.k * Math.sqrt(parts.reduce((a, [s, m]) => a + breakH(s.h * geoF(s.d, s.p, G) * m, s.p) ** 2, 0));
+}
+
 // Como LOTUS: cada swell se lleva por separado a la rompiente y después se combinan
 function surfParts(sws, ww) {
   const parts = [...sws.map(s => ({ ...s, f: dirFactor(s.d) })), { ...ww, f: dirFactor(ww.d) * 0.6 }]
@@ -2519,7 +2557,9 @@ function analyse(o) {
     else if (peel && peel.k === "secciones" && s > 4.2) { s = 4.2; cap = "rompe por secciones"; }
     s = clamp(s, 1, 5);
   }
-  return { hb, lo: hb * 0.8, hi: hb * 1.05, dom, dc, parts, wind, shape, curl, conf, peel, meh, off, raw, score: s, rank, why, cap, r: RATINGS[Math.round(s)] };
+  // modo sombra: el tamaño con la forma real (no se muestra; va en los reportes para comparar)
+  const hbGeo = SPOT.geo ? geoHb([o.sw1, o.sw2, o.sw3], o.ww, SPOT.geo) * dc : null;
+  return { hb, hbGeo, lo: hb * 0.8, hi: hb * 1.05, dom, dc, parts, wind, shape, curl, conf, peel, meh, off, raw, score: s, rank, why, cap, r: RATINGS[Math.round(s)] };
 }
 // ---- La nota en puntos (0–100), para bodyboard y para surf por separado ----
 // Es la misma nota de 1 a 5, más fina: 0 = malo o plano, 25 = malo a regular, 50 = regular, 75 = bueno, 100 = muy bueno.
@@ -2986,7 +3026,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 98;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 99;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3272,7 +3312,8 @@ function saveSizeRep(o, obs, src = "agua") {
   // todo corresponde a la HORA DE LA SESIÓN (o = esa hora del pronóstico), no a cuando se envía:
   // sh = lo que mostraba la app (centro del rango, m) · v = versión · tn = marea (0 baja … 1 alta) · ws/wk = viento
   // at = cuándo se envió (hora de Chile) · src = de dónde viene lo visto («agua» o «camara»)
-  const ctx = { sh: +(o.a.hb * MID).toFixed(2), v: APP_V, ...(o.tideN != null ? { tn: +o.tideN.toFixed(2) } : {}),
+  // sg: lo que habría mostrado el cálculo con la forma real (modo sombra), para compararlo con sh
+  const ctx = { sh: +(o.a.hb * MID).toFixed(2), ...(o.a.hbGeo != null ? { sg: +(o.a.hbGeo * MID).toFixed(2) } : {}), v: APP_V, ...(o.tideN != null ? { tn: +o.tideN.toFixed(2) } : {}),
     ws: Math.round(o.wind.s), wk: o.a.wind.k, at: tzKey(Date.now()), src: src === "camara" ? "camara" : "agua" };
   reps.push({ t: o.t, raw: o.a.hb / (CAL * (o.a.dc || 1)), obs, d: Math.round(o.a.dom.d || 0), p: +(o.a.dom.p || 0).toFixed(1), ...mod, ...ctx });
   store.set(SPOT.repKey, reps.slice(-60));
@@ -6031,7 +6072,7 @@ function sharePayload() {
       .map(r => ({ t: r.t, raw: f3(r.raw), obs: f3(r.obs), ...(isFinite(r.d) ? { sd: Math.round(r.d), sp: +(+r.p || 0).toFixed(1) } : {}), // (en el servidor «d» es el teléfono)
         ...(r.m && r.e > 0 ? { m: r.m, e: r.e } : {}),
         // (los reportes viejos no traen estos datos: simplemente no se mandan)
-        ...(isFinite(r.sh) ? { sh: r.sh } : {}), ...(isFinite(r.v) ? { v: r.v } : {}), ...(isFinite(r.tn) ? { tn: r.tn } : {}),
+        ...(isFinite(r.sh) ? { sh: r.sh } : {}), ...(isFinite(r.sg) ? { sg: r.sg } : {}),...(isFinite(r.v) ? { v: r.v } : {}), ...(isFinite(r.tn) ? { tn: r.tn } : {}),
         ...(isFinite(r.ws) ? { ws: r.ws } : {}), ...(r.wk ? { wk: r.wk } : {}), ...(r.at ? { at: r.at } : {}), ...(r.src ? { src: r.src } : {}) }));
     const p = (store.get(ALL_SPOTS[k].repKey + ".peel") || []).filter(r => PEEL_RISK[r.obs] != null && isFinite(r.pred)).map(r => ({ t: r.t, pred: f3(r.pred), obs: r.obs }));
     const g = notes.filter(n => n.spot === k && repNew(n) && CROWD_OBS[n.gente] != null && typeof n.gs === "number").map(n => ({ t: n.t, gente: n.gente, gs: n.gs }));
