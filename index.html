@@ -2132,7 +2132,10 @@ const ALL_SPOTS = {
     breakText: "Rompe a la izquierda",
     calib: 0.61,            // multiplica el tamaño en la rompiente (calibrado con el promedio de 4 modelos, oct 2026)
     repKey: "abanico.reports",
-    tideBest: 0.65, tideW: 1.6,  // marea ideal (0 = la más baja del día, 1 = la más alta): media-alta; con baja asoma la roca
+    // marea casi neutra: ideal media (0 = la más baja del día, 1 = la más alta) y castigo máximo de 0,2 puntos
+    // (antes 0,65 y 1,6: suponía que con marea baja asoma la roca, y no es así). Se afina con los reportes.
+    tideBest: 0.5, tideW: 0.4,
+    rockLow: false,         // con marea baja la roca NO queda expuesta: sin avisos de «la roca queda cerca»
     mapPt: [200, 112]
   },
   aguas: {
@@ -2488,7 +2491,7 @@ function analyse(o) {
     // tabla: el bodyboard aprovecha lo hueco y corto; la tabla de surf necesita pared para maniobrar y sufre más si cierra
     if (PREFS.board === "surf") add("Tabla de surf", (({ "Con pared": 0.2, "Fofa": 0.15, "Hueca": hb < 1 ? -0.3 : 0, "Tubular y pesada": -0.3, "Desordenada": -0.2 })[shape.k] || 0) +
       (peel && peel.k === "cierra" ? -0.4 : 0));
-    // marea: cada spot tiene la suya (el Abanico media-alta por la roca; Aguas Blancas media). Subiendo suele ser mejor.
+    // marea: cada spot tiene la suya (el Abanico casi neutra; Aguas Blancas media). Subiendo suele ser mejor.
     if (o.tideN != null) add("Marea", 0.45 - Math.abs(o.tideN - SPOT.tideBest) * SPOT.tideW + (o.tideTrend > 0 ? 0.1 : 0));
     // luz: la hora del amanecer y la del atardecer tienen poca luz
     if (o.dim) add("Luz", -0.6);
@@ -3820,7 +3823,7 @@ const EXPLAIN = {
     now: (o, a) => `${Math.round(o.wind.s)} kn del ${card(o.wind.d)}, con rachas de ${Math.round(o.wind.g)} kn: <b>${a.wind.k.toLowerCase()}</b>.` +
       (o.windEns ? ` Es la mediana de ${o.windEns.n} modelos, que van de ${Math.round(o.windEns.lo)} a ${Math.round(o.windEns.hi)} kn.` : "") },
   marea: { t: "Marea", b: `<p>El nivel del mar sube y baja dos veces al día, con unas 6 horas entre la marea alta y la baja. En Maitencillo la diferencia es de 1 a 1,5 m.</p><ul>
-    <li><b>El Abanico</b> (fondo de roca): es mejor con marea media a alta. Con marea muy baja la roca queda cerca, la ola chupa agua, se pone más peligrosa y tiende a cerrar.</li>
+    <li><b>El Abanico</b> (roca en la punta y arena en la esquina): la marea le afecta poco; en general anda bien con marea media. La app lo va afinando con los reportes.</li>
     <li><b>Aguas Blancas</b> (arena): lo mejor suele ser la marea media. Con marea muy alta la ola rompe tarde y en la orilla.</li></ul>
     <p>Con la marea subiendo, la ola suele tener más empuje. Más allá de unos 10 días la marea se estima: en el gráfico aparece con línea punteada.</p>`,
     now: o => o.tide == null ? "Sin dato de marea para esta hora." :
@@ -4299,7 +4302,7 @@ function moonOf(date) {
 function safetyOf(key, o, a) {
   const s = SPOTS[key], out = [];
   if (!o || o.night || a.hb < 0.3) return out;
-  if (s.bottom === "reef" && o.tideN != null && o.tideN < 0.25) out.push(["red", "Marea baja: la roca queda cerca. Entra y sal por el canal."]);
+  if (s.bottom === "reef" && s.rockLow !== false && o.tideN != null && o.tideN < 0.25) out.push(["red", "Marea baja: la roca queda cerca. Entra y sal por el canal."]);
   if (o.power > 30) out.push(["red", "Mar con mucha fuerza: corrientes y revolcones fuertes."]);
   if (a.hb * 0.925 > 2.4) out.push(["amber", "Olas grandes: solo si tienes experiencia."]);
   if ((currentOf(key, o, a) || {}).rip === 2) out.push(["amber", "Resaca fuerte: si te lleva mar adentro, no nades contra ella; nada paralelo a la playa."]);
@@ -4347,7 +4350,7 @@ function goNow() {
   const onshore = H.find(x => x.date === o.date && x.t > o.t && !x.night && x.a.wind.k === "Del mar" && x.wind.s >= 8);
   const cu = currentOf(spotId, o, a), lv = o === cur ? null : leaveAt(w), tm = travelMin();
   // en la roca: desde qué hora la marea baja la deja cerca (la hora límite para salir)
-  const lowAt = SPOT.bottom === "reef" && !(o.tideN < 0.25) ? H.find(x => x.date === o.date && x.t > o.t && !x.night && x.tideN != null && x.tideN < 0.25) : null;
+  const lowAt = SPOT.bottom === "reef" && SPOT.rockLow !== false && !(o.tideN < 0.25) ? H.find(x => x.date === o.date && x.t > o.t && !x.night && x.tideN != null && x.tideN < 0.25) : null;
   const rows = [
     ["🌊", "Olas", `${range(a)} (${bodyRel(a.lo, a.hi).toLowerCase()}) · ${a.r.k.toLowerCase()} · ${a.peel.label.toLowerCase()}`],
     ["🧥", "Traje", `${suit}${boots ? (SPOT.bottom === "reef" ? " · botines por la roca" : " · botines") : ""}`],
@@ -4942,7 +4945,8 @@ function cbIndex() {
 function tideFit(key, o) {
   if (o.tideN == null) return "";
   const d = o.tideN - SPOTS[key].tideBest;
-  return Math.abs(d) < 0.2 ? "le acomoda" : d < 0 ? "baja para acá" : "alta para acá";
+  // si a la playa casi no le afecta la marea (castigo chico), cualquier marea le acomoda
+  return Math.abs(d) < 0.2 || SPOTS[key].tideW <= 0.5 ? "le acomoda": d < 0 ? "baja para acá" : "alta para acá";
 }
 function renderCompare() {
   if (!H.length || !H[sel]) return;
@@ -5457,7 +5461,7 @@ function renderCur() {
     foam(bY + Xpx * 0.38, 2.2, 2.4, 0.5, "cur-foam", lerpX(0.62)) + foam(bY + Xpx * 0.7, 2.6, 2, 0.4, "cur-foam b", lerpX(0.3));
   // la roca (con marea baja queda más afuera)
   if (reef) {
-    const low = o.tideN != null && o.tideN < 0.25, rx = rocksX;
+    const low = s.rockLow !== false && o.tideN != null && o.tideN < 0.25, rx = rocksX;
     const rock = s.peel === "left" ? `M0 ${shoreY + 4} L0 ${bY - 52} C 30 ${bY - 50}, 66 ${bY - 30}, 84 ${bY - 6} C 96 ${bY + 12}, 84 ${bY + 40}, 64 ${shoreY - 22} C 52 ${shoreY - 10}, 30 ${shoreY - 2}, 0 ${shoreY + 4} Z`
       : `M${rx + 6} ${bY - 18} C ${rx + 30} ${bY - 34}, ${rx + 74} ${bY - 34}, ${rx + 96} ${bY - 16} C ${rx + 108} ${bY - 2}, ${rx + 84} ${bY + 14}, ${rx + 50} ${bY + 12} C ${rx + 20} ${bY + 12}, ${rx - 6} ${bY}, ${rx + 6} ${bY - 18} Z`;
     g += `<path d="${rock}" style="fill:#3a3d3f" stroke="#55595c" stroke-width="1.5"/>` +
@@ -5493,7 +5497,7 @@ function renderCur() {
     ["#fff", "Rompiente", `~${Math.round(c.X)} m`, `desde la orilla · ${reef ? "el canal va junto a la roca" : `canales cada ~${Math.round(c.sp / 10) * 10} m`}`]
   ].map(([col, k, b, sm]) => `<div style="--rc:${col}"><i>${k}</i><b>${b}</b><small>${sm}</small></div>`).join("");
   const warn = c.rip === 2 || (reef && o.tideN != null && o.tideN < 0.25);
-  $("cur-tip").innerHTML = `<div class="cur-tip${warn ? " warn" : ""}"><b>${warn ? "⚠️ Ojo" : "🧭 Cómo entrar"}:</b> ${entryTip(spotId, c)}${reef && o.tideN != null && o.tideN < 0.25 ? " Con marea baja la roca queda cerca: espera a que suba un poco." : ""}</div>`;
+  $("cur-tip").innerHTML = `<div class="cur-tip${warn ? " warn" : ""}"><b>${warn ? "⚠️ Ojo" : "🧭 Cómo entrar"}:</b> ${entryTip(spotId, c)}${reef && s.rockLow !== false && o.tideN != null && o.tideN < 0.25 ? " Con marea baja la roca queda cerca: espera a que suba un poco." : ""}</div>`;
   // por qué: los números del cálculo
   const parts = (a.parts || []).filter(p => p.hb > 0.15 && p.p).slice(0, 3);
   $("cur-why").innerHTML = `<b>Por qué:</b> ${parts.length > 1 ? `llegan ${parts.length} swells; el principal ` : "el swell "}viene del ${cardL(a.dom.d)} (${Math.round(a.dom.d)}°, ${Math.round(a.dom.p)} s) y entra ${Math.abs(Math.round(c.a0))}° de lado` +
@@ -9277,7 +9281,7 @@ const SURF_TRICKS = [
       "Peso al pie de adelante, cuerpo bajo y brazos para equilibrar.",
       "Baja con la espuma flexionando bien las rodillas para absorber la caída."],
     errors: ["Llegar sin velocidad: te quedas arriba.", "Caer con las piernas rectas.", "Echar el peso atrás: te vas por atrás de la ola."],
-    spot: { abanico: "Ojo con caer en lo plano sobre la roca con marea baja.",
+    spot: { abanico: "Ojo con caer en lo plano cerca de la punta de roca.",
       aguas: "Las secciones que cierran sobre arena son buenas para practicar." },
     videos: [{ id: "SxZ2i22lxiY", title: "How to do a Floater with CJ Hobgood", ch: "Surfline", dur: "2:53", lang: "inglés",
       sum: "El ex campeón mundial CJ Hobgood explica el floater, en la serie de consejos profesionales de Surfline." },
@@ -9975,7 +9979,7 @@ function coachAnswer(raw) {
     return { text: `Marea ${cDay(day)}: ${ex.length ? ex.join(", ") : "sin cambios marcados"}.` + (o ? ` A las ${pad(o.hour)}:00 está ${cTrend(o)}${o.tide != null ? ` (${fmt(o.tide, 1)} m)` : ""}.` : "") +
       (o && tideFit(key0, o) ? ` Para ${SPOTS[key0].name} esa marea está ${tideFit(key0, o) === "le acomoda" ? "bien: le acomoda" : tideFit(key0, o).replace(" para acá", "")}.` : "") +
       ` ${SPOTS[key0].name} funciona mejor con marea ${SPOTS[key0].tideBest < 0.4 ? "baja a media" : SPOTS[key0].tideBest > 0.6 ? "media a alta" : "media"}` +
-      (SPOTS[key0].bottom === "reef" ? ": con marea baja la roca queda más cerca, ojo." : ".") };
+      (SPOTS[key0].bottom === "reef" && SPOTS[key0].rockLow !== false ? ": con marea baja la roca queda más cerca, ojo." : ".") };
   }
   // 7. viento
   if (/viento|terral|glassy|offshore|onshore|brisa/.test(q)) {
