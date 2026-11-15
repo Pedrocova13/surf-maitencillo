@@ -1,0 +1,25 @@
+# --- Nunca subir: claves y datos privados ---
+clave-dueno*.txt
+*.key
+*.pem
+.env
+.env.*
+.dev.vars
+# (la huella del dueño vive en el secreto OWNER_HASH de Cloudflare, no en el código)
+
+# --- Copias, zips y pruebas locales ---
+*.zip
+respaldos/
+zz-*.html
+deploy/
+
+# --- Herramientas locales ---
+.claude/
+.wrangler/
+node_modules/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Viejo de Netlify: Cloudflare no lo usa (el clima de Concón pasa por _worker.js) ---
+_redirects

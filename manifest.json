@@ -1,0 +1,23 @@
+{
+  "name": "Surf Maitencillo",
+  "short_name": "Surf Maitencillo",
+  "description": "Pronóstico de olas para El Abanico, Aguas Blancas, Cau Cau, La Laguna y Cachagua",
+  "lang": "es-CL",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1f33",
+  "theme_color": "#0b1f33",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Ahora", "short_name": "Ahora", "description": "Cómo están las olas en esta hora", "url": "./#hora", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "La semana", "short_name": "Semana", "description": "Las mejores horas y dónde ir esta semana", "url": "./#semana", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Estoy en el agua", "short_name": "En el agua", "description": "Empieza a contar tu sesión", "url": "./#agua", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Coach", "short_name": "Coach", "description": "Pregúntale al coach", "url": "./#coach", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Chat", "short_name": "Chat", "description": "Chat con todos y con tus amigos", "url": "./#chat", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}
