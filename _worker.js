@@ -15,6 +15,7 @@ const JSON_H = { "content-type": "application/json; charset=utf-8", "cache-contr
 const num = v => typeof v === "number" && isFinite(v);
 const isT = t => typeof t === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(t);
 const arr = v => (Array.isArray(v) ? v : []);
+const WK = ["Glassy", "Terral", "Cruzado", "Del mar"]; // tipos de viento que entiende la app
 const out = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_H, ...extra } });
 const isoAgo = ms => new Date(Date.now() - ms).toISOString().slice(0, 16);
 // reportes reiniciados: lo de antes de esta fecha no se usa (igual que en la app)
@@ -59,7 +60,17 @@ function rows(b) {
       ...(num(e.sd) && e.sd >= 0 && e.sd <= 360 && num(e.sp) && e.sp >= 0 && e.sp < 30 ? { sd: Math.round(e.sd), sp: Math.round(e.sp * 10) / 10 } : {}),
       // lo que decía cada modelo de olas (E, M, D, G) y el promedio: para aprender cuál le achunta más
       ...(num(e.e) && e.e > 0 && e.e < 20 && e.m && typeof e.m === "object" ? (m => Object.keys(m).length ? { m, e: Math.round(e.e * 100) / 100 } : {})(
-        Object.fromEntries(["E", "M", "D", "G"].filter(k => num(e.m[k]) && e.m[k] > 0 && e.m[k] < 20).map(k => [k, Math.round(e.m[k] * 100) / 100]))) : {}) }));
+        Object.fromEntries(["E", "M", "D", "G"].filter(k => num(e.m[k]) && e.m[k] > 0 && e.m[k] < 20).map(k => [k, Math.round(e.m[k] * 100) / 100]))) : {}),
+      // contexto de la HORA DE LA SESIÓN (opcional: los reportes viejos no lo traen y se aceptan igual)
+      // sh: lo que mostraba la app (m) · v: versión · tn: marea 0–1 · ws: viento (kn) · wk: tipo de viento · at: cuándo se envió
+      ...(num(e.sh) && e.sh >= 0 && e.sh < 15 ? { sh: Math.round(e.sh * 100) / 100 } : {}),
+      ...(num(e.v) && e.v >= 1 && e.v < 10000 ? { v: Math.round(e.v) } : {}),
+      ...(num(e.tn) && e.tn >= 0 && e.tn <= 1 ? { tn: Math.round(e.tn * 100) / 100 } : {}),
+      ...(num(e.ws) && e.ws >= 0 && e.ws < 100 ? { ws: Math.round(e.ws) } : {}),
+      ...(WK.includes(e.wk) ? { wk: e.wk } : {}),
+      ...(isT(e.at) ? { at: e.at } : {}),
+      // de dónde viene lo visto: «agua» (estuvo ahí) o «camara» (lo vio por cámara). Sin dato = «agua»
+      src: e.src === "camara" ? "camara" : "agua" }));
     arr(x.p).filter(e => e && isT(e.t) && num(e.pred) && ["corre", "secciones", "cierra"].includes(e.obs)).slice(-60).forEach(e => add("p", k, e.t, { pred: e.pred, obs: e.obs }));
     arr(x.g).filter(e => e && isT(e.t) && ["poca", "normal", "mucha"].includes(e.gente) && num(e.gs)).slice(-60).forEach(e => add("g", k, e.t, { gente: e.gente, gs: e.gs }));
   }

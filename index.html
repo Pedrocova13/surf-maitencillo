@@ -2986,6 +2986,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
+const APP_V = 98;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3264,11 +3265,16 @@ function reportSize(k, i = sel) {
 }
 // guarda un reporte de tamaño: lo que decía la app sin ajustes (raw), lo que viste (obs, el centro en metros)
 // y la dirección y el periodo del swell (para aprender cómo recibe la playa cada swell)
-function saveSizeRep(o, obs) {
+function saveSizeRep(o, obs, src = "agua") {
   const reps = (store.get(SPOT.repKey) || []).filter(x => x.t !== o.t);
   // m y e: lo que decía cada modelo de olas y el promedio a esa hora (para aprender cuál le achunta más)
   const mod = o.ens && o.ens.n > 1 ? { m: Object.fromEntries(Object.entries(o.ens.models).map(([k, v]) => [k, +v.toFixed(2)])), e: +o.ens.hs.toFixed(2) } : {};
-  reps.push({ t: o.t, raw: o.a.hb / (CAL * (o.a.dc || 1)), obs, d: Math.round(o.a.dom.d || 0), p: +(o.a.dom.p || 0).toFixed(1), ...mod });
+  // todo corresponde a la HORA DE LA SESIÓN (o = esa hora del pronóstico), no a cuando se envía:
+  // sh = lo que mostraba la app (centro del rango, m) · v = versión · tn = marea (0 baja … 1 alta) · ws/wk = viento
+  // at = cuándo se envió (hora de Chile) · src = de dónde viene lo visto («agua» o «camara»)
+  const ctx = { sh: +(o.a.hb * MID).toFixed(2), v: APP_V, ...(o.tideN != null ? { tn: +o.tideN.toFixed(2) } : {}),
+    ws: Math.round(o.wind.s), wk: o.a.wind.k, at: tzKey(Date.now()), src: src === "camara" ? "camara" : "agua" };
+  reps.push({ t: o.t, raw: o.a.hb / (CAL * (o.a.dc || 1)), obs, d: Math.round(o.a.dom.d || 0), p: +(o.a.dom.p || 0).toFixed(1), ...mod, ...ctx });
   store.set(SPOT.repKey, reps.slice(-60));
   recompute();
 }
@@ -6023,7 +6029,10 @@ function sharePayload() {
   for (const k of Object.keys(ALL_SPOTS)) { // los reportes de todas las zonas (si no, el servidor borraría los de las otras)
     const s = (store.get(ALL_SPOTS[k].repKey) || []).filter(r => isFinite(r.raw) && isFinite(r.obs))
       .map(r => ({ t: r.t, raw: f3(r.raw), obs: f3(r.obs), ...(isFinite(r.d) ? { sd: Math.round(r.d), sp: +(+r.p || 0).toFixed(1) } : {}), // (en el servidor «d» es el teléfono)
-        ...(r.m && r.e > 0 ? { m: r.m, e: r.e } : {}) }));
+        ...(r.m && r.e > 0 ? { m: r.m, e: r.e } : {}),
+        // (los reportes viejos no traen estos datos: simplemente no se mandan)
+        ...(isFinite(r.sh) ? { sh: r.sh } : {}), ...(isFinite(r.v) ? { v: r.v } : {}), ...(isFinite(r.tn) ? { tn: r.tn } : {}),
+        ...(isFinite(r.ws) ? { ws: r.ws } : {}), ...(r.wk ? { wk: r.wk } : {}), ...(r.at ? { at: r.at } : {}), ...(r.src ? { src: r.src } : {}) }));
     const p = (store.get(ALL_SPOTS[k].repKey + ".peel") || []).filter(r => PEEL_RISK[r.obs] != null && isFinite(r.pred)).map(r => ({ t: r.t, pred: f3(r.pred), obs: r.obs }));
     const g = notes.filter(n => n.spot === k && repNew(n) && CROWD_OBS[n.gente] != null && typeof n.gs === "number").map(n => ({ t: n.t, gente: n.gente, gs: n.gs }));
     if (s.length || p.length || g.length) reps[k] = { s: s.slice(-60), p: p.slice(-60), g: g.slice(-60) };
@@ -10662,8 +10671,10 @@ function fbLine() {
 }
 function fbOpen() {
   fbPrev = null;
-  if (H.length && (!H[sel] || H[sel].t.slice(0, 13) > nowKey())) {
-    const i = H.findIndex(o => o.t.slice(0, 13) === nowKey());
+  // la hora de la sesión: si estabas mirando la hora de ahora o una que no pasa, parte en «hace 1 hora»
+  // (se cambia con ‹ ›; si estabas mirando una hora pasada, se queda esa)
+  if (H.length && (!H[sel] || H[sel].t.slice(0, 13) >= nowKey())) {
+    const now = H.findIndex(o => o.t.slice(0, 13) === nowKey()), i = now > 0 ? now - 1 : now;
     if (i >= 0) { fbPrev = sel; select(i); }
   }
   fbLine(); markReps();
