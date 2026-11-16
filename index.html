@@ -742,6 +742,17 @@ body.story-on { overflow: hidden; }
 @media (min-width: 900px) { .water { bottom: 88px; } }
 body.in-water { padding-bottom: calc(124px + env(safe-area-inset-bottom, 0px)); }
 .qr-h { margin: 14px 0 6px; font: 700 .72rem var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+/* reporte rápido: los 2 pasos numerados, el origen (agua / cámara) y «Más detalles» plegado */
+.q-step { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.q-step b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--sea); color: #fff; font-size: .7rem; letter-spacing: 0; }
+.q-src { margin-top: 4px; }
+/* espacio fijo para el aviso: así los botones no se mueven cuando aparece (la ventana se apoya abajo) */
+#rep-status { min-height: 2.8em; align-content: flex-start; }
+.q-src button { font-size: .8rem; padding: 6px 12px; }
+.q-more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.q-more > summary { cursor: pointer; font: 600 .9rem var(--f-body); color: var(--muted); list-style: none; padding: 4px 0; }
+.q-more > summary::-webkit-details-marker { display: none; }
+.q-more[open] > summary { color: var(--ink); }
 .qr .rep { margin-top: 0; }
 .say { display: flex; gap: 8px; }
 .say input { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(127, 127, 127, .12); color: inherit; font: inherit; font-size: 16px; }
@@ -1283,6 +1294,13 @@ body.olas .olas-nav { display: flex; }
 /* botones flotantes en Olas */
 .fabs { position: fixed; right: 14px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 45; display: none; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
 body.olas .fabs { display: flex; }
+/* encima del menú de abajo; mientras se ve, los botones flotantes suben para no taparlo */
+body.undo-on .fabs { bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
+.undo-bar { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 14px;
+  max-width: calc(100vw - 32px); padding: 10px 10px 10px 18px; border-radius: 999px; background: #0f172a; color: #fff; border: 1px solid rgba(255, 255, 255, .2);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, .5); font: 700 .92rem var(--f-body); white-space: nowrap; }
+.undo-bar[hidden] { display: none; }
+.undo-bar button { padding: 8px 14px; border-radius: 999px; border: 0; background: #38bdf8; color: #0f172a; font: 800 .9rem var(--f-body); cursor: pointer; }
 body.in-water .fabs { bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
 body.story-on .fabs, body.onb-on .fabs { display: none; }
 .fab { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 13px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .25);
@@ -1956,28 +1974,14 @@ body.sun .coach .ai-form #ai-mic, body.sun .co-cam { background: #f2f5f8; color:
 
     <section class="panel c12" id="report-sec">
       <h2>¿Cómo estaba?</h2>
-      <p class="note" style="margin-bottom:6px">Lo más fácil: cuéntame el porte con tus palabras</p>
-      <form class="say" id="say-form" autocomplete="off">
-        <label class="sr" for="say-in">Cómo estaba, con tus palabras</label>
-        <input id="say-in" maxlength="160" enterkeyhint="send" placeholder="Ej: de pecho y cerraba">
-        <button type="submit">Anotar</button>
-      </form>
-      <p class="note say-ex">Sirve «metro y medio», «1,5 m», «4 pies», «rodilla», «cintura», «pecho», «hombro», «cabeza», «sobre la cabeza», «doble cabeza» o «plano». Si quieres, agrega la hora («a las 8»), si corría o cerraba, cuánta gente había y si estuvo buena.</p>
-      <p class="note" style="margin:14px 0 6px">O con botones. ¿Qué tal tu sesión?</p>
-      <div class="rep yo" id="yo-btns">
-        <button type="button" data-y="1">😞 Mala</button>
-        <button type="button" data-y="2">😐 Normal</button>
-        <button type="button" data-y="3">🙂 Buena</button>
-        <button type="button" data-y="4">🤩 Épica</button>
+      <!-- reporte rápido: 2 toques (tamaño y cómo estuvo). Lo demás va en «Más detalles» -->
+      <div class="rep q-src" id="q-src" role="group" aria-label="Cómo lo viste">
+        <button type="button" data-src="agua" aria-pressed="true">🏄 Estuve en el agua</button>
+        <button type="button" data-src="camara" aria-pressed="false">📷 Lo vi por cámara</button>
       </div>
-      <p class="note" style="margin:12px 0 6px">¿Y el tamaño, comparado con la app?</p>
-      <div class="rep" id="rep-btns">
-        <button type="button" data-k="0.75">Más chicas</button>
-        <button type="button" data-k="1">Igual</button>
-        <button type="button" data-k="1.3">Más grandes</button>
-      </div>
-      <p class="note" style="margin-top:10px">¿Sabes cuánto medían? <small>(lo más exacto)</small></p>
+      <p class="qr-h q-step"><b>1</b> ¿Cuánto medían?</p>
       <div class="rep m-rep" id="m-btns" style="margin-top:6px">
+        <button type="button" data-m="0.15">Plano</button>
         <button type="button" data-m="0.5">0,5 m</button>
         <button type="button" data-m="0.8">0,8 m</button>
         <button type="button" data-m="1">1 m</button>
@@ -1987,6 +1991,29 @@ body.sun .coach .ai-form #ai-mic, body.sun .co-cam { background: #f2f5f8; color:
         <button type="button" data-m="2">2 m</button>
         <button type="button" data-m="2.5">2,5 m</button>
         <button type="button" data-m="3">3 m o más</button>
+      </div>
+      <p class="qr-h q-step"><b>2</b> ¿Qué tal tu sesión?</p>
+      <div class="rep yo" id="yo-btns">
+        <button type="button" data-y="1">😞 Mala</button>
+        <button type="button" data-y="2">😐 Normal</button>
+        <button type="button" data-y="3">🙂 Buena</button>
+        <button type="button" data-y="4">🤩 Épica</button>
+      </div>
+      <div class="rep-status" id="rep-status" aria-live="polite"></div>
+      <details class="q-more" id="q-more">
+      <summary>➕ Más detalles <small>(opcional)</small></summary>
+      <p class="note" style="margin:10px 0 6px">Cuéntame el porte con tus palabras</p>
+      <form class="say" id="say-form" autocomplete="off">
+        <label class="sr" for="say-in">Cómo estaba, con tus palabras</label>
+        <input id="say-in" maxlength="160" enterkeyhint="send" placeholder="Ej: de pecho y cerraba">
+        <button type="submit">Anotar</button>
+      </form>
+      <p class="note say-ex">Sirve «metro y medio», «1,5 m», «4 pies», «rodilla», «cintura», «pecho», «hombro», «cabeza», «sobre la cabeza», «doble cabeza» o «plano». Si quieres, agrega la hora («a las 8»), si corría o cerraba, cuánta gente había y si estuvo buena.</p>
+      <p class="note" style="margin:12px 0 6px">¿No sabes los metros? Compáralo con la app</p>
+      <div class="rep" id="rep-btns">
+        <button type="button" data-k="0.75">Más chicas</button>
+        <button type="button" data-k="1">Igual</button>
+        <button type="button" data-k="1.3">Más grandes</button>
       </div>
       <p class="note" style="margin-top:12px">¿Y cómo rompía?</p>
       <div class="rep" id="peel-btns" style="margin-top:6px">
@@ -2016,7 +2043,8 @@ body.sun .coach .ai-form #ai-mic, body.sun .co-cam { background: #f2f5f8; color:
       <textarea class="rep-note" id="rep-note" rows="2" maxlength="300" placeholder="¿Algo más? Ej: harta gente, entró viento a las 11, me salió el rollo"></textarea>
       <label class="rep-photo" id="rep-photo-l"><input type="file" id="rep-photo" accept="image/*" hidden>📷 Agregar una foto de esa sesión</label>
       <button type="button" class="rep-photo" id="rep-past">📅 Anotar una sesión de ayer o anteayer</button>
-      <div class="rep-status" id="rep-status"></div>
+      <div class="rep-status" id="rep-cal"></div>
+      </details>
     </section>
 
     <section class="panel c12" id="sessions-panel">
@@ -2046,6 +2074,9 @@ body.sun .coach .ai-form #ai-mic, body.sun .co-cam { background: #f2f5f8; color:
   <button type="button" class="fab cam" id="fab-cam" aria-label="Cámara en vivo"><span aria-hidden="true">📷</span><b>En vivo</b></button>
   <button type="button" class="fab" id="fab-fb" aria-label="Feedback de sesión"><span aria-hidden="true">📝</span><b>Mi sesión</b></button>
 </div>
+
+<!-- después de guardar un reporte: «Guardado · Deshacer» por 6 segundos (un toque equivocado no ensucia los datos) -->
+<div class="undo-bar" id="undo-bar" role="status" aria-live="polite" hidden><span>✓ Guardado</span><button type="button" id="undo-btn">Deshacer</button></div>
 
 <!-- SessionFeedbackModal: «¿Cómo estaba?» en una ventana (la sección se mueve aquí al abrir la app) -->
 <dialog class="modal" id="fb-modal" aria-labelledby="fb-h">
@@ -3026,7 +3057,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 99;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 100;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3268,7 +3299,8 @@ function applyCalibration() {
   renderSessions();
   const n = (store.get(SPOT.repKey) || []).length, np = (store.get(SPOT.repKey + ".peel") || []).length;
   const on = othersOf(spotId, "s").length + othersOf(spotId, "p").length; // reportes de los demás teléfonos
-  $("rep-status").innerHTML = n || np
+  // (va en «Más detalles»: arriba, un mensaje largo movería los botones del reporte rápido justo antes de tocarlos)
+  $("rep-cal").innerHTML = n || np
     ? `<span><b>${n}</b> reporte${n === 1 ? "" : "s"} tuyo${n === 1 ? "" : "s"} de tamaño en ${SPOT.name} · ajuste <b>×${(CAL / SPOT.calib).toFixed(2)}</b>` +
       (np ? ` · <b>${np}</b> de cómo rompía` : "") + (on ? ` · <b>+${on}</b> de los demás` : "") + `</span><button type="button" id="rep-clear">Borrar mis reportes</button>`
     : on ? `<span><b>${on}</b> reporte${on === 1 ? "" : "s"} de los demás en ${SPOT.name} · ajuste <b>×${(CAL / SPOT.calib).toFixed(2)}</b>. Los tuyos también se suman.</span>`
@@ -3305,7 +3337,7 @@ function reportSize(k, i = sel) {
 }
 // guarda un reporte de tamaño: lo que decía la app sin ajustes (raw), lo que viste (obs, el centro en metros)
 // y la dirección y el periodo del swell (para aprender cómo recibe la playa cada swell)
-function saveSizeRep(o, obs, src = "agua") {
+function saveSizeRep(o, obs, src = REP_SRC) {
   const reps = (store.get(SPOT.repKey) || []).filter(x => x.t !== o.t);
   // m y e: lo que decía cada modelo de olas y el promedio a esa hora (para aprender cuál le achunta más)
   const mod = o.ens && o.ens.n > 1 ? { m: Object.fromEntries(Object.entries(o.ens.models).map(([k, v]) => [k, +v.toFixed(2)])), e: +o.ens.hs.toFixed(2) } : {};
@@ -3333,8 +3365,63 @@ function reportMeters(m, i = sel) {
 document.querySelectorAll("#m-btns button").forEach(btn => btn.addEventListener("click", () => {
   const err = reportMeters(+btn.dataset.m);
   if (err) $("rep-status").innerHTML = `<span class="err">${err}</span>`;
-  else { markReps(); buzz(); }
+  else { markReps(); buzz(); quickDone(); }
 }));
+// ---- Reporte rápido: tamaño + cómo estuvo = listo (2 toques) ----
+// de dónde viene lo visto: «agua» (estuviste ahí) o «camara» (lo viste por la cámara). Vuelve a «agua» al abrir.
+var REP_SRC = "agua", quickT = null;
+$("q-src").addEventListener("click", e => {
+  const b = e.target.closest("button[data-src]");
+  if (!b) return;
+  REP_SRC = b.dataset.src === "camara" ? "camara" : "agua";
+  $("q-src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  // si ya habías marcado el tamaño de esta hora, se vuelve a guardar con el origen correcto
+  const o = H[sel], n = o && (store.get("abanico.notes") || []).find(x => x.t === o.t && x.spot === spotId);
+  if (n && n.metros) reportMeters(n.metros);
+  buzz();
+});
+// con el tamaño y cómo estuvo ya está todo lo importante: se avisa y se cierra solo (salvo que abras «Más detalles»)
+function quickDone() {
+  const o = H[sel], n = o && (store.get("abanico.notes") || []).find(x => x.t === o.t && x.spot === spotId);
+  if (!n || n.yo == null || !(n.metros || (n.tamano && n.tamano !== "no_sabe"))) return;
+  $("rep-status").innerHTML = `✓ <b>Listo, guardado</b>${REP_SRC === "camara" ? " (por cámara)" : ""} 🤙`;
+  if (UNDO) Object.assign(UNDO, { saved: true, t: o.t, spot: spotId, src: REP_SRC });
+  clearTimeout(quickT);
+  const m = $("fb-modal");
+  if (m.open && !$("q-more").open) quickT = setTimeout(() => { if (m.open && !$("q-more").open) m.close(); }, 1600);
+}
+$("q-more").addEventListener("toggle", () => clearTimeout(quickT));
+// ---- Deshacer: al abrir el reporte se copia cómo estaban tus reportes y sesiones; «Deshacer» deja todo como antes ----
+// (el servidor guarda exactamente lo que tiene el teléfono: al subir de nuevo, lo deshecho se borra también allá)
+var UNDO = null, undoT = null;
+function undoSnap() {
+  const keys = ["abanico.notes", ...Object.values(ALL_SPOTS).flatMap(z => [z.repKey, z.repKey + ".peel"])], raw = {};
+  for (const k of keys) { try { raw[k] = localStorage.getItem(k); } catch {} }
+  UNDO = { raw, saved: false };
+}
+function undoHide() { clearTimeout(undoT); $("undo-bar").hidden = true; document.body.classList.remove("undo-on"); }
+function undoShow() {
+  clearTimeout(undoT);
+  $("undo-bar").hidden = false; document.body.classList.add("undo-on");
+  undoT = setTimeout(() => { undoHide(); UNDO = null; }, 6000);
+}
+$("undo-btn").addEventListener("click", () => {
+  const u = UNDO;
+  undoHide();
+  if (!u || !u.saved) return;
+  UNDO = null;
+  for (const [k, v] of Object.entries(u.raw)) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
+  clearTimeout(shareTimer); sharePush(); // si ya se había mandado, el servidor lo borra
+  if (u.spot !== spotId && SPOTS[u.spot]) setSpot(u.spot);
+  recompute(); renderSessions();
+  // se vuelve a abrir el reporte en la misma hora, para marcarlo bien
+  const prev = sel, i = H.findIndex(o => o.t === u.t);
+  if (i >= 0) select(i);
+  fbOpen();
+  if (i >= 0 && fbPrev == null && prev !== i) fbPrev = prev;
+  REP_SRC = u.src; $("q-src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.src === REP_SRC));
+  buzz();
+});
 document.querySelectorAll("#rep-btns button").forEach(btn => btn.addEventListener("click", () => {
   const err = reportSize(btn.dataset.k);
   if (err) $("rep-status").innerHTML = `<span class="err">${err}</span>`;
@@ -3498,7 +3585,7 @@ function reportYo(y, i = sel) {
 document.querySelectorAll("#yo-btns button").forEach(btn => btn.addEventListener("click", () => {
   const err = reportYo(+btn.dataset.y);
   $("rep-status").innerHTML = err ? `<span class="err">${err}</span>` : "Anotado: así la app aprende qué olas te gustan más 🤙";
-  if (!err) { btn.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === btn)); buzz(); }
+  if (!err) { btn.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === btn)); buzz(); quickDone(); }
 }));
 document.querySelectorAll("#crowd-btns button").forEach(btn => btn.addEventListener("click", () => {
   const err = reportCrowd(btn.dataset.g);
@@ -10712,6 +10799,11 @@ function fbLine() {
 }
 function fbOpen() {
   fbPrev = null;
+  // cada reporte parte como «estuve en el agua», con los detalles cerrados
+  REP_SRC = "agua"; clearTimeout(quickT);
+  undoHide(); undoSnap();
+  $("q-src").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.src === "agua"));
+  $("q-more").open = false; $("rep-status").innerHTML = "";
   // la hora de la sesión: si estabas mirando la hora de ahora o una que no pasa, parte en «hace 1 hora»
   // (se cambia con ‹ ›; si estabas mirando una hora pasada, se queda esa)
   if (H.length && (!H[sel] || H[sel].t.slice(0, 13) >= nowKey())) {
@@ -10732,7 +10824,7 @@ $("fb-sel").addEventListener("change", e => {
   setSpot(e.target.value); fbLine(); markReps(); buzz();
 });
 // al cerrar, la app vuelve a la hora que estabas mirando
-$("fb-modal").addEventListener("close", () => { if (fbPrev != null && H[fbPrev]) select(fbPrev); fbPrev = null; });
+$("fb-modal").addEventListener("close", () => { if (fbPrev != null && H[fbPrev]) select(fbPrev); fbPrev = null; if (UNDO && UNDO.saved) undoShow(); });
 $("fab-fb").addEventListener("click", fbOpen);
 // LiveCamModal: la cámara de Lineup adentro de la app; al cerrar se corta (para no gastar datos)
 function camOpen() {
