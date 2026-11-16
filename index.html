@@ -2895,10 +2895,10 @@ function build(raw, keepSel) {
     if (sp.length < 3) return null;
     // corrección por hora del día (lo que mostró la verificación con la estación) y, en las próximas horas, con lo que mide ahora
     const bk = VBK[WBLK(+t.slice(11, 13))], nc = nowFactor(t);
-    const k = (bk ? bk.k : 1) * nc;
+    const k = (bk ? 1 + (bk.k - 1) * WSHARE() : 1) * nc;
     const s = wMedian(sp) * k, v = sp.map(x => x[0] * k), lo = Math.min(...v), hi = Math.max(...v);
     let d = (Math.atan2(u[0], u[1]) * 180 / Math.PI + 360) % 360;
-    if (bk && bk.dd && s >= 4) d = (d + bk.dd + 360) % 360;
+    if (bk && bk.dd && s >= 4) d = (d + Math.round(bk.dd * WSHARE()) + 360) % 360;
     return { s, g: gu.length ? Math.max(s, wMedian(gu) * k) : s * 1.4, d, n: sp.length, lo, hi };
   };
   // ajuste de las próximas 4 horas con lo que mide la estación ahora (si la medición es reciente)
@@ -2906,7 +2906,9 @@ function build(raw, keepSel) {
   function nowFactor(t) {
     if (!NOWK) return 1;
     const dh = (Date.parse(t + ":00") - Date.parse(nowT + ":00:00")) / 36e5;
-    return dh < 0 || dh >= 4 ? 1 : 1 + (NOWK - 1) * 0.5 * (1 - dh / 4);
+    // (en Maitencillo, la mitad del peso y como mucho 1,3: lo que mide Concón no es lo que pasa en la playa)
+    const nk = WSHARE() < 1 ? Math.min(NOWK, 1.3) : NOWK;
+    return dh < 0 || dh >= 4 ? 1 : 1 + (nk - 1) * 0.5 * WSHARE() * (1 - dh / 4);
   }
   const Z = { h: 0, p: 0, d: 0 };
   // un swell con altura (más de 15 m) o periodo (más de 25 s) imposible se reemplaza por el de la hora vecina más cercana
@@ -3100,7 +3102,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 101;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 102;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3156,6 +3158,9 @@ const WBLK = h => h < 7 ? "0-6" : h < 11 ? "7-10" : h < 15 ? "11-14" : h < 20 ? 
 const STATION = { maitencillo: [-32.95, -71.48], concon: [-32.95, -71.48] }; // aeródromo de Concón (SCVM)
 const avgOf = v => v.reduce((a, b) => a + b, 0) / v.length;
 // lo que mide la estación ahora contra lo que decía el pronóstico para esta hora allá: >1 = sopla más de lo pronosticado
+// cuánto de la corrección de la estación se usa: en Concón toda; en Maitencillo la mitad (la estación está 25 km al sur,
+// en un lugar más abierto, donde la virazón de la tarde sopla más fuerte que en la playa)
+const WSHARE = () => ZONE === "concon" ? 1 : 0.5;
 var NOWK_USED = null;
 function nowcastK() {
   try {
@@ -3307,7 +3312,8 @@ function verifTxt() {
     const left = Object.keys(lab).filter(k => B[k]).map(k => Math.round(Math.abs(B[k].r / B[k].k - 1) * 100));
     const nk = NOWK_USED;
     out.push(`Viento (medido en Concón): ${parts.length ? `los modelos se quedaban ${parts.join(", ")}; ` +
-      `<b>después de corregir hora por hora, la diferencia queda en ${Math.max(...left, 0)}% o menos</b>; ` : ""}` +
+      (WSHARE() < 1 ? `<b>en ${ZONES[ZONE].name || "esta zona"} se corrige la mitad</b>, porque la estación está 25 km al sur y allá la virazón sopla más fuerte; `
+        : `<b>después de corregir hora por hora, la diferencia queda en ${Math.max(...left, 0)}% o menos</b>; `) : ""}` +
       `el que más le achuntó: <b>${nm[best] || best}</b> (error ${fmt(st[best].mae)} kn).` +
       (nk != null && Math.abs(nk - 1) >= 0.1 ? ` Ahora Concón mide ${nk > 1 ? "más" : "menos"} viento que lo pronosticado: las próximas horas van ajustadas.` : ""));
   } else if (V.wind) {
