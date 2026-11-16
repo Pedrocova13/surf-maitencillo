@@ -20,8 +20,8 @@ const out = (data, status = 200, extra = {}) => new Response(JSON.stringify(data
 const isoAgo = ms => new Date(Date.now() - ms).toISOString().slice(0, 16);
 // reportes reiniciados: lo de antes de esta fecha no se usa (igual que en la app)
 const REP_RESET = "2026-11-01T00:00";
-// tipos de fila que son REPORTES (s tamaño · p cómo rompía · g gente · a acierto · r cómo estuvo): solo se agregan
-const REP_K = ["s", "p", "g", "a", "r"], REP_KS = REP_K.map(k => `'${k}'`).join(",");
+// tipos de fila que son REPORTES (s tamaño · p cómo rompía · g gente · w viento · a acierto · r cómo estuvo): solo se agregan
+const REP_K = ["s", "p", "g", "w", "a", "r"], REP_KS = REP_K.map(k => `'${k}'`).join(",");
 const since = ms => { const a = isoAgo(ms); return a > REP_RESET ? a : REP_RESET; };
 
 async function sha(s) {
@@ -77,6 +77,9 @@ function rows(b) {
       src: e.src === "camara" ? "camara" : "agua" }));
     arr(x.p).filter(e => e && isT(e.t) && num(e.pred) && ["corre", "secciones", "cierra"].includes(e.obs)).slice(-60).forEach(e => add("p", k, e.t, { pred: e.pred, obs: e.obs }));
     arr(x.g).filter(e => e && isT(e.t) && ["poca", "normal", "mucha"].includes(e.gente) && num(e.gs)).slice(-60).forEach(e => add("g", k, e.t, { gente: e.gente, gs: e.gs }));
+    // w: cómo estaba el viento de verdad (wo) y lo que decía la app a esa hora (wk tipo, ws nudos)
+    arr(x.w).filter(e => e && isT(e.t) && WK.includes(e.wo)).slice(-60).forEach(e => add("w", k, e.t, { wo: e.wo,
+      ...(WK.includes(e.wk) ? { wk: e.wk } : {}), ...(num(e.ws) && e.ws >= 0 && e.ws < 100 ? { ws: Math.round(e.ws) } : {}) }));
   }
   const bit = v => v === 0 || v === 1 ? v : null;
   arr(b.acc).filter(e => e && isT(e.t) && SPOTS.includes(e.s)).slice(-80).forEach(e => add("a", e.s, e.t, { a: bit(e.a), b: bit(e.b) }));
@@ -127,7 +130,7 @@ async function post(request, db, env) {
   // de vez en cuando se borra lo muy viejo
   if (Math.random() < 0.02) st.push(db.prepare("DELETE FROM item WHERE t < ?").bind(isoAgo(400 * 864e5)));
   // los reportes de antes del reinicio se borran
-  if (Math.random() < 0.1) st.push(db.prepare("DELETE FROM item WHERE k IN ('s','p','g','a','r') AND t < ?").bind(REP_RESET));
+  if (Math.random() < 0.1) st.push(db.prepare(`DELETE FROM item WHERE k IN (${REP_KS}) AND t < ?`).bind(REP_RESET));
   // «Soy el dueño»: con la clave correcta se marca este teléfono
   let owner = false;
   if (typeof b.owner === "string") {
@@ -146,13 +149,13 @@ async function post(request, db, env) {
 async function get(db) {
   const res = await db.prepare(
     `SELECT i.dev, i.k, i.s, i.t, i.v, d.name, d.owner FROM item i LEFT JOIN dev d ON d.id = i.dev
-     WHERE (i.k IN ('s','p','g') AND i.t >= ?1) OR (i.k IN ('a','r') AND i.t >= ?2) OR (i.k IN ('l','n') AND i.t >= ?3)
+     WHERE (i.k IN ('s','p','g','w') AND i.t >= ?1) OR (i.k IN ('a','r') AND i.t >= ?2) OR (i.k IN ('l','n') AND i.t >= ?3)
      ORDER BY i.t DESC LIMIT 8000`).bind(since(240 * 864e5), since(60 * 864e5), isoAgo(36 * 36e5)).all();
-  const o = { s: {}, p: {}, g: {}, acc: [], rate: [], live: [], plans: [], at: Date.now() };
+  const o = { s: {}, p: {}, g: {}, w: {}, acc: [], rate: [], live: [], plans: [], at: Date.now() };
   for (const x of res.results) {
     let v;
     try { v = JSON.parse(x.v); } catch { continue; }
-    if ("spg".includes(x.k)) { const l = (o[x.k][x.s] = o[x.k][x.s] || []); if (l.length < 400) l.push({ d: x.dev, t: x.t, ...v, ...(x.owner ? { o: 1 } : {}) }); }
+    if ("spgw".includes(x.k)) { const l = (o[x.k][x.s] = o[x.k][x.s] || []); if (l.length < 400) l.push({ d: x.dev, t: x.t, ...v, ...(x.owner ? { o: 1 } : {}) }); }
     else if (x.k === "a") o.acc.push({ d: x.dev, t: x.t, s: x.s, ...v });
     else if (x.k === "r") o.rate.push({ d: x.dev, t: x.t, s: x.s, ...v });
     else if (x.k === "l") o.live.push({ d: x.dev, name: x.name || "", s: x.s, ...v });
@@ -395,14 +398,14 @@ async function stats(request, db) {
   // la fecha de hoy en Chile
   const loc = ms => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
   const now = Date.now(), today = loc(now), d7 = loc(now - 6 * 864e5), d30 = loc(now - 29 * 864e5), d14 = loc(now - 13 * 864e5);
-  const REP = "SELECT DISTINCT dev, s, t FROM item WHERE k IN ('s','p','g','r') AND t >= ?1";
+  const REP = "SELECT DISTINCT dev, s, t FROM item WHERE k IN ('s','p','g','w','r') AND t >= ?1";
   const [tot, sp, days, devs, live, last] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, COUNT(DISTINCT dev) AS p, SUM(substr(t,1,10) = ?2) AS hoy, SUM(substr(t,1,10) >= ?3) AS sem, SUM(substr(t,1,10) >= ?4) AS mes FROM (${REP})`).bind(REP_RESET, today, d7, d30),
     db.prepare(`SELECT s, COUNT(*) AS n, COUNT(DISTINCT dev) AS p FROM (${REP}) GROUP BY s ORDER BY n DESC`).bind(REP_RESET),
     db.prepare(`SELECT substr(t,1,10) AS d, COUNT(*) AS n FROM (${REP}) WHERE substr(t,1,10) >= ?2 GROUP BY d ORDER BY d`).bind(REP_RESET, d14),
     db.prepare("SELECT COUNT(*) AS n, SUM(at > ?1) AS sem, SUM(owner = 1) AS own FROM dev").bind(now - 7 * 864e5),
     db.prepare("SELECT COUNT(*) AS n, SUM(at > ?1) AS sem FROM (SELECT json_extract(v, '$.at') AS at FROM item WHERE k = 'l')").bind(now - 7 * 864e5),
-    db.prepare(`SELECT i.dev, i.k, i.s, i.t, i.v, d.name FROM item i LEFT JOIN dev d ON d.id = i.dev WHERE i.k IN ('s','p','g','r') AND i.t >= ?1 ORDER BY i.t DESC, i.at DESC LIMIT 60`).bind(REP_RESET)
+    db.prepare(`SELECT i.dev, i.k, i.s, i.t, i.v, d.name FROM item i LEFT JOIN dev d ON d.id = i.dev WHERE i.k IN ('s','p','g','w','r') AND i.t >= ?1 ORDER BY i.t DESC, i.at DESC LIMIT 60`).bind(REP_RESET)
   ]);
   // los últimos 10 reportes, juntando lo que dijo cada uno para esa hora
   const M = new Map();
@@ -411,7 +414,7 @@ async function stats(request, db) {
     if (!M.has(key)) { if (M.size >= 10) continue; M.set(key, { s: x.s, t: x.t, name: x.name || "" }); }
     let v = {}; try { v = JSON.parse(x.v); } catch {}
     const r = M.get(key);
-    if (x.k === "s") r.m = v.obs; else if (x.k === "p") r.como = v.obs; else if (x.k === "g") r.gente = v.gente; else if (x.k === "r") r.yo = v.yo;
+    if (x.k === "s") r.m = v.obs; else if (x.k === "p") r.como = v.obs; else if (x.k === "g") r.gente = v.gente; else if (x.k === "w") r.viento = v.wo; else if (x.k === "r") r.yo = v.yo;
   }
   const t0 = tot.results[0] || {}, dv = devs.results[0] || {}, lv = live.results[0] || {};
   return out({ since: REP_RESET.slice(0, 10), total: t0.n || 0, people: t0.p || 0, today: t0.hoy || 0, week: t0.sem || 0, month: t0.mes || 0,

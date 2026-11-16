@@ -2027,6 +2027,14 @@ body.sun .coach .ai-form #ai-mic, body.sun .co-cam { background: #f2f5f8; color:
         <button type="button" data-g="normal">Normal</button>
         <button type="button" data-g="mucha">Mucha</button>
       </div>
+      <!-- el viento que había de verdad: para revisar el pronóstico del viento con reportes reales -->
+      <p class="note" style="margin-top:12px">¿Cómo estaba el viento?</p>
+      <div class="rep" id="wind-btns" style="margin-top:6px">
+        <button type="button" data-w="Terral">Terral</button>
+        <button type="button" data-w="Cruzado">Cruzado</button>
+        <button type="button" data-w="Del mar">Del mar</button>
+        <button type="button" data-w="Glassy">Glassy</button>
+      </div>
       <!-- detalles de la sesión (opcionales): para «Mis sesiones» y tus estadísticas -->
       <p class="note" style="margin-top:12px">Detalles <small>(opcional, para tus estadísticas)</small></p>
       <div class="rep" id="sport-btns" style="margin-top:6px" role="group" aria-label="Deporte">
@@ -3102,7 +3110,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 103;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 104;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3485,7 +3493,7 @@ function markReps() {
   const o = H[sel], n = o && (store.get("abanico.notes") || []).find(x => x.t === o.t && x.spot === spotId) || {};
   const size = { mas_chicas: "0.75", igual: "1", mas_grandes: "1.3" }[n.tamano];
   [["yo-btns", "y", n.yo != null ? String(n.yo) : null], ["rep-btns", "k", n.metros ? null : size], ["m-btns", "m", n.metros ? String(n.metros) : null],
-    ["peel-btns", "p", n.como], ["crowd-btns", "g", n.gente], ["sport-btns", "s", n.sport]].forEach(([id, k, v]) =>
+    ["peel-btns", "p", n.como], ["crowd-btns", "g", n.gente], ["wind-btns", "w", n.vto], ["sport-btns", "s", n.sport]].forEach(([id, k, v]) =>
     document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute("aria-pressed", v != null && b.dataset[k] === v)));
   markSesMore(n);
 }
@@ -3639,6 +3647,14 @@ document.querySelectorAll("#yo-btns button").forEach(btn => btn.addEventListener
   const err = reportYo(+btn.dataset.y);
   $("rep-status").innerHTML = err ? `<span class="err">${err}</span>` : "Anotado: así la app aprende qué olas te gustan más 🤙";
   if (!err) { btn.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === btn)); buzz(); quickDone(); }
+}));
+// cómo estaba el viento de verdad (terral, cruzado, del mar o glassy): se compara con lo que decía la app a esa hora
+document.querySelectorAll("#wind-btns button").forEach(btn => btn.addEventListener("click", () => {
+  const o = H[sel], w = btn.dataset.w;
+  const err = !o ? "No hay pronóstico para esa hora." : o.t.slice(0, 13) > nowKey() ? NOT_YET : null;
+  if (!err) noteReport(o.t, { vto: w });
+  $("rep-status").innerHTML = err ? `<span class="err">${err}</span>` : "Anotado: así revisamos el pronóstico del viento 🤙";
+  if (!err) { btn.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === btn)); buzz(); }
 }));
 document.querySelectorAll("#crowd-btns button").forEach(btn => btn.addEventListener("click", () => {
   const err = reportCrowd(btn.dataset.g);
@@ -6177,7 +6193,7 @@ function sharedAll() {
 }
 function sharedList(kind, key) {
   const S = sharedAll(), v = key ? S[kind] && S[kind][key] : S[kind];
-  return !Array.isArray(v) ? [] : ["s", "p", "g", "acc", "rate"].includes(kind) ? v.filter(repNew) : v;
+  return !Array.isArray(v) ? [] : ["s", "p", "g", "w", "acc", "rate"].includes(kind) ? v.filter(repNew) : v;
 }
 // los reportes de los demás de un spot: kind s = tamaño, p = cómo rompía, g = gente
 function othersOf(key, kind) { return sharedList(kind, key); }
@@ -6216,7 +6232,10 @@ function sharePayload() {
         ...(isFinite(r.ws) ? { ws: r.ws } : {}), ...(r.wk ? { wk: r.wk } : {}), ...(r.at ? { at: r.at } : {}), ...(r.src ? { src: r.src } : {}) }));
     const p = (store.get(ALL_SPOTS[k].repKey + ".peel") || []).filter(r => PEEL_RISK[r.obs] != null && isFinite(r.pred)).map(r => ({ t: r.t, pred: f3(r.pred), obs: r.obs }));
     const g = notes.filter(n => n.spot === k && repNew(n) && CROWD_OBS[n.gente] != null && typeof n.gs === "number").map(n => ({ t: n.t, gente: n.gente, gs: n.gs }));
-    if (s.length || p.length || g.length) reps[k] = { s: s.slice(-60), p: p.slice(-60), g: g.slice(-60) };
+    // w: el viento que viste (wo) y lo que decía la app a esa hora (wk, ws)
+    const w = notes.filter(n => n.spot === k && repNew(n) && ["Terral", "Cruzado", "Del mar", "Glassy"].includes(n.vto))
+      .map(n => ({ t: n.t, wo: n.vto, ...(n.x && n.x.wk ? { wk: n.x.wk } : {}), ...(n.x && isFinite(n.x.ws) ? { ws: n.x.ws } : {}) }));
+    if (s.length || p.length || g.length || w.length) reps[k] = { s: s.slice(-60), p: p.slice(-60), g: g.slice(-60), ...(w.length ? { w: w.slice(-60) } : {}) };
   }
   // del: los reportes que deshiciste (el servidor solo borra cuando se lo pide esto; ya no borra lo que falte en el teléfono)
   const del = (store.get("abanico.del") || []).filter(e => e && ALL_SPOTS[e.s] && typeof e.t === "string").slice(-20);
@@ -6250,7 +6269,7 @@ async function sharePull() {
     // se saca lo tuyo (eso ya lo tienes en el teléfono)
     let hasMine = false;
     const notMe = l => (Array.isArray(l) ? l : []).filter(x => { if (x && x.d === me) { hasMine = true; return false; } return !!x; });
-    for (const k of ["s", "p", "g"]) for (const s of Object.keys(all[k] || {})) all[k][s] = notMe(all[k][s]);
+    for (const k of ["s", "p", "g", "w"]) for (const s of Object.keys(all[k] || {})) all[k][s] = notMe(all[k][s]);
     for (const k of ["acc", "rate", "live", "plans"]) all[k] = notMe(all[k]);
     sharePulled = Date.now();
     const keyOf = o => JSON.stringify({ ...o, at: 0 }), changed = keyOf(all) !== keyOf(sharedAll());
@@ -6286,7 +6305,7 @@ async function ownerStats() {
   // los últimos 14 días, también los que no tuvieron reportes
   const today = nowKey().slice(0, 10), dm = new Map(j.days.map(x => [x.d, x.n])), ds = Array.from({ length: 14 }, (_, k) => addDays(today, k - 13)), dMax = Math.max(1, ...ds.map(d => dm.get(d) || 0));
   const T = { mas_chicas: "", corre: "corría", secciones: "por secciones", cierra: "cerraba" }, G = { poca: "poca gente", normal: "gente normal", mucha: "mucha gente" }, YO = ["", "😞", "😐", "🙂", "🤩"];
-  const det = x => [x.m != null ? `${fmt(x.m)} m` : "", T[x.como] || "", G[x.gente] || "", YO[x.yo] || ""].filter(Boolean).join(" · ") || "sin detalle";
+  const det = x => [x.m != null ? `${fmt(x.m)} m` : "", T[x.como] || "", G[x.gente] || "", x.viento ? `viento ${escH(String(x.viento).toLowerCase())}` : "", YO[x.yo] || ""].filter(Boolean).join(" · ") || "sin detalle";
   el.innerHTML = `<div class="os-hero"><b>${j.total}</b><span>reportes en total<small>desde el ${+j.since.slice(8, 10)} ${MES3[+j.since.slice(5, 7) - 1]} (cuando se reiniciaron)</small></span></div>` +
     `<div class="os-kpi">${[["Hoy", j.today], ["7 días", j.week], ["30 días", j.month], ["Personas", j.people]].map(([k, v]) => `<div><i>${k}</i><b>${v}</b></div>`).join("")}</div>` +
     `<p class="os-h">Últimos 14 días</p><div class="os-days" role="img" aria-label="Reportes por día: ${ds.map(d => `${dayLabel(d)} ${dm.get(d) || 0}`).join(", ")}">` +

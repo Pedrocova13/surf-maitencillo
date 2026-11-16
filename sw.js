@@ -1,5 +1,5 @@
 // Guarda la app para abrirla sin conexión. El pronóstico siempre se pide a la red primero.
-const CACHE = "abanico-v103";
+const CACHE = "abanico-v104";
 const SHELL = ["./", "index.html", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png"];
 // además de la app: las fuentes y la librería 3D (three.js)
 const EXTRA = ["fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com"];
