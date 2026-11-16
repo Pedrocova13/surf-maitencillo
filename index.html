@@ -2430,7 +2430,10 @@ function dirFactor(d) {
 // Komar & Gaughan: altura en la rompiente a partir de la altura y el periodo en aguas profundas
 const breakH = (h, T) => (h > 0 && T > 0) ? CAL * 0.39 * Math.pow(9.81, 0.2) * Math.pow(T * h * h, 0.4) : 0;
 
-function windType(d, s) {
+// valor posible: un número entre 0 y max (alturas hasta 15 m, periodos hasta 25 s, viento hasta 80 kn, direcciones 0–360°)
+const okV = (v, max) => typeof v === "number" && isFinite(v) && v >= 0 && v <= max;
+function windType(d, s, miss) {
+  if (miss) return { k: "Sin dato", c: "--r-fair", q: 0 }; // sin viento en el pronóstico: no se inventa «Glassy»
   if (s < 4) return { k: "Glassy", c: "--r-epic", q: 1 };
   const diff = angDiff(d, SPOT.offshore);
   if (diff <= 50) return { k: "Terral", c: "--r-good", q: s < 20 ? 1 : 0 };
@@ -2518,7 +2521,7 @@ function analyse(o) {
   const dom = parts.slice().sort((a, b) => domW(b) - domW(a))[0] || { h: 0, eff: 0, p: 0, d: 0, f: 0 };
   const dc = dom.p ? dirCal(dom.d, dom.p) : 1; // lo que aprendió de los reportes con un swell parecido
   if (dc !== 1) { hb *= dc; parts.forEach(p => { p.hb *= dc; }); }
-  const wind = windType(o.wind.d, o.wind.s);
+  const wind = windType(o.wind.d, o.wind.s, o.wind.miss);
 
   // Forma: número de Iribarren ξ = pendiente / √(H/L0)
   let shape = { k: "Plano", n: "No hay ola que rompa.", x: 0 };
@@ -2750,21 +2753,32 @@ async function load(keepSel = false) {
   const val = r => r.status === "fulfilled" ? r.value : null;
   let G = val(g), M = val(m), W = val(w);
   // los modelos extra (ECMWF, DWD y el viento de 10 modelos) suman precisión; si alguno falla, se usa lo que llegó
-  const cache = store.get(fcKey());
-  const cacheOk = cache && (cache.G || cache.M) && cache.W && Date.now() - cache.at < 36e5 * 24;
-  const E = val(e) || (cacheOk ? cache.E : null), D = val(d) || (cacheOk ? cache.D : null), X = val(x) || (cacheOk ? cache.X : null);
-  const F = val(f) || (cacheOk ? cache.F : null); // Météo-France mar adentro (si falla, queda fuera del promedio)
+  const cache = store.get(fcKey()), now0 = Date.now();
+  const cacheOk = cache && (cache.G || cache.M) && cache.W && now0 - cache.at < 36e5 * 24;
+  // pt: de cuándo es cada parte. Lo que se saca de la copia guardada conserva SU hora (antes quedaba como «recién»,
+  // y así una copia vieja se podía seguir usando para siempre). Cada parte guardada sirve hasta 24 h.
+  const pt = {}, cT = k => (cache && cache.pt && cache.pt[k]) || (cache && cache.at) || 0;
+  const pick = (r, k) => {
+    const v = val(r);
+    if (v) { pt[k] = now0; return v; }
+    if (cache && cache[k] && (cache.G || cache.M) && cache.W && now0 - cT(k) < 36e5 * 24) { pt[k] = cT(k); return cache[k]; }
+    return null;
+  };
+  const E = pick(e, "E"), D = pick(d, "D"), X = pick(x, "X");
+  const F = pick(f, "F"); // Météo-France mar adentro (si falla, queda fuera del promedio)
+  if (G) pt.G = now0; if (M) pt.M = now0; if (W) pt.W = now0;
   try {
     if (G && M && W) {
-      RAW = { G, M, W, E, D, X, F, at: Date.now() };
+      RAW = { G, M, W, E, D, X, F, at: now0, pt };
       store.set(fcKey(), RAW);
       partial = "";
     } else if ((G || M) && W) {
       // falta una fuente: se completa con la última copia o se sigue sin ella
       const missing = [];
-      if (!G) { G = cacheOk ? cache.G : null; missing.push("NOAA"); }
-      if (!M) { M = cacheOk ? cache.M : null; missing.push("marea/Météo-France"); }
-      RAW = { G, M, W, E, D, X, F, at: Date.now() };
+      if (!G) { G = pick(g, "G"); missing.push("NOAA"); }
+      if (!M) { M = pick(m, "M"); missing.push("marea/Météo-France"); }
+      // «actualizado hace…» dice la hora de la parte más vieja que se está usando
+      RAW = { G, M, W, E, D, X, F, at: Math.min(...["G", "M", "W"].filter(k => pt[k]).map(k => pt[k])), pt };
       partial = ` · sin ${missing.join(" ni ")} recién`;
     } else if (cacheOk || (cache && (cache.G || cache.M) && cache.W && !H.length)) {
       RAW = cache;
@@ -2859,7 +2873,7 @@ function build(raw, keepSel) {
   // corrección de cada modelo según la verificación automática (si uno se queda corto o exagera)
   const VW = VERIF && VERIF.z === ZONE && VERIF.wave ? VERIF.wave.st : {}, VWi = VERIF && VERIF.z === ZONE && VERIF.wind ? VERIF.wind.st : {};
   const VBK = VERIF && VERIF.z === ZONE && VERIF.wind && VERIF.wind.blk ? VERIF.wind.blk : {};
-  const hsAt = (k, t) => { const s = hsSrc[k], j = hsIdx[k].get(t); return s && j != null && s.wave_height[j] != null ? s.wave_height[j] * (VW[k] ? VW[k].b : 1) : null; };
+  const hsAt = (k, t) => { const s = hsSrc[k], j = hsIdx[k].get(t); return s && j != null && okV(s.wave_height[j], 15) ? s.wave_height[j] * (VW[k] ? VW[k].b : 1) : null; };
   const used = new Set();
   MW_C = null; const MW = modelWeights().w; // pesos de los modelos de olas (aprendidos de los reportes, si hay suficientes)
   // viento de varios modelos: mediana de la fuerza y de las rachas, y dirección promedio (como vectores)
@@ -2873,8 +2887,8 @@ function build(raw, keepSel) {
       // corregido con lo medido en Concón (c) y con más peso si le achunta más (q)
       const vc = VWi[m] ? VWi[m].c : 1, w = (WIND_W[m] || 1) * (VWi[m] ? VWi[m].q : 1);
       const s0 = xh[`wind_speed_10m_${m}`]?.[j], d = xh[`wind_direction_10m_${m}`]?.[j], g0 = xh[`wind_gusts_10m_${m}`]?.[j];
-      if (s0 == null || d == null) return;
-      const s = s0 * vc, g = g0 == null ? null : g0 * vc;
+      if (!okV(s0, 80) || !okV(d, 360)) return; // sin dato o imposible: ese modelo no cuenta a esa hora
+      const s = s0 * vc, g = okV(g0, 120) ? g0 * vc : null;
       sp.push([s, w]); if (g != null) gu.push([g, w]);
       u[0] += Math.sin(d * Math.PI / 180) * Math.max(s, 0.5) * w; u[1] += Math.cos(d * Math.PI / 180) * Math.max(s, 0.5) * w;
     });
@@ -2895,8 +2909,18 @@ function build(raw, keepSel) {
     return dh < 0 || dh >= 4 ? 1 : 1 + (NOWK - 1) * 0.5 * (1 - dh / 4);
   }
   const Z = { h: 0, p: 0, d: 0 };
-  const comp = (src, p, i) => (i == null || !src || !src[p + "_height"]) ? Z
-    : { h: src[p + "_height"][i] ?? 0, p: src[p + "_period"][i] ?? 0, d: src[p + "_direction"][i] ?? 0 };
+  // un swell con altura (más de 15 m) o periodo (más de 25 s) imposible se reemplaza por el de la hora vecina más cercana
+  // (hasta 3 h); si no hay, no cuenta. Sin dato (vacío) sigue siendo «no hay ese swell», como antes.
+  const comp = (src, p, i) => {
+    if (i == null || !src || !src[p + "_height"]) return Z;
+    const Hh = src[p + "_height"], Tt = src[p + "_period"] || [], Dd = src[p + "_direction"] || [];
+    const at = j => ({ h: Hh[j], p: Tt[j] ?? 0, d: okV(Dd[j], 360) ? Dd[j] : 0 });
+    const good = j => okV(Hh[j], 15) && (Tt[j] == null || okV(Tt[j], 25));
+    if (Hh[i] == null) return { h: 0, p: Tt[i] ?? 0, d: Dd[i] ?? 0 };
+    if (good(i)) return at(i);
+    for (const n of [-1, 1, -2, 2, -3, 3]) if (Hh[i + n] != null && good(i + n)) return at(i + n);
+    return Z;
+  };
   SUN = {};
   W.daily.time.forEach((d, i) => SUN[d] = [W.daily.sunrise[i].slice(11), W.daily.sunset[i].slice(11)]);
   H = [];
@@ -2909,9 +2933,13 @@ function build(raw, keepSel) {
       ww: comp(ph, "wind_wave", i),
       alt: G && mh && mi != null && mh.swell_wave_height[mi] != null
         ? { sw1: comp(mh, "swell_wave", mi), sw2: comp(mh, "secondary_swell_wave", mi), ww: comp(mh, "wind_wave", mi) } : null,
-      tide: mh && mi != null ? mh.sea_level_height_msl[mi] : null,
-      sst: mh && mi != null ? mh.sea_surface_temperature[mi] : null,
-      wind: { s: wi != null ? wh.wind_speed_10m[wi] ?? 0 : 0, g: wi != null ? wh.wind_gusts_10m[wi] ?? 0 : 0, d: wi != null ? wh.wind_direction_10m[wi] ?? 0 : 0 },
+      tide: mh && mi != null && okV(Math.abs(mh.sea_level_height_msl[mi]), 5) ? mh.sea_level_height_msl[mi] : null,
+      sst: mh && mi != null && okV(mh.sea_surface_temperature[mi], 35) && mh.sea_surface_temperature[mi] > 2 ? mh.sea_surface_temperature[mi] : null,
+      // viento sin dato o imposible: queda marcado (miss) y se rellena después con las horas vecinas
+      // (antes quedaba en 0 y la app lo mostraba como «Glassy»)
+      wind: wi != null && okV(wh.wind_speed_10m[wi], 80) && okV(wh.wind_direction_10m[wi], 360)
+        ? { s: wh.wind_speed_10m[wi], g: okV(wh.wind_gusts_10m[wi], 120) ? Math.max(wh.wind_gusts_10m[wi], wh.wind_speed_10m[wi]) : wh.wind_speed_10m[wi] * 1.4, d: wh.wind_direction_10m[wi] }
+        : { s: 0, g: 0, d: 0, miss: true },
       air: wi != null ? wh.temperature_2m[wi] : null,
       // cielo (las copias guardadas antiguas no lo traen)
       cloud: wi != null && wh.cloud_cover ? wh.cloud_cover[wi] : null,
@@ -2954,6 +2982,21 @@ function build(raw, keepSel) {
     // potencia del oleaje (kW por metro de frente de ola)
     o.power = [o.sw1, o.sw2, o.sw3, o.ww].reduce((a, s) => a + 0.49 * s.h * s.h * s.p, 0);
     H.push(o);
+  });
+  // viento que faltó: se rellena con las horas vecinas (hasta 3 h antes o después, en línea recta entre las dos).
+  // Si no hay ninguna cerca, queda «Sin dato» (no cuenta ni a favor ni en contra).
+  const hrs = (a, b) => Math.abs(Date.parse(a + ":00") - Date.parse(b + ":00")) / 36e5;
+  H.forEach((o, i) => {
+    if (!o.wind.miss) return;
+    let a = null, b = null;
+    for (let n = i - 1; n >= 0 && hrs(H[n].t, o.t) <= 3; n--) if (!H[n].wind.miss && !H[n].wind.fill) { a = H[n]; break; }
+    for (let n = i + 1; n < H.length && hrs(H[n].t, o.t) <= 3; n++) if (!H[n].wind.miss && !H[n].wind.fill) { b = H[n]; break; }
+    if (!a && !b) return;
+    const da = a ? hrs(a.t, o.t) : 0, db = b ? hrs(b.t, o.t) : 0, wa = !a ? 0 : !b ? 1 : db / (da + db), wb = 1 - wa;
+    const A = a ? a.wind : b.wind, B = b ? b.wind : a.wind, R = Math.PI / 180;
+    const ux = wa * Math.sin(A.d * R) * Math.max(A.s, 0.5) + wb * Math.sin(B.d * R) * Math.max(B.s, 0.5);
+    const uy = wa * Math.cos(A.d * R) * Math.max(A.s, 0.5) + wb * Math.cos(B.d * R) * Math.max(B.s, 0.5);
+    o.wind = { s: wa * A.s + wb * B.s, g: wa * A.g + wb * B.g, d: (Math.atan2(ux, uy) / R + 360) % 360, fill: true };
   });
   source = used.size > 1 ? `${used.size} modelos de olas${X ? ` y ${WIND_MODELS.length} de viento` : ""}` : G ? "NOAA WAVEWATCH III" : "Météo-France";
   SOURCES = [...used].map(k => WAVE_NAMES[k]);
@@ -3057,7 +3100,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 100;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 101;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3140,7 +3183,7 @@ async function verifyLoad() {
       Object.entries(K).forEach(([k, m]) => {
         const f = h["wave_height_previous_day2_" + m], v = [];
         if (!f || !E0 || !M0) return;
-        h.time.forEach((t, i) => { const tr = E0[i] > 0 && M0[i] > 0 ? Math.sqrt(E0[i] * M0[i]) : 0; if (t.slice(0, 13) < now && tr > 0.2 && f[i] > 0.2) v.push(Math.log(tr / f[i])); });
+        h.time.forEach((t, i) => { const tr = E0[i] > 0 && M0[i] > 0 ? Math.sqrt(E0[i] * M0[i]) : 0; if (t.slice(0, 13) < now && tr > 0.2 && tr <= 15 && f[i] > 0.2 && f[i] <= 15) v.push(Math.log(tr / f[i])); });
         if (v.length < 48) return;
         const mean = avgOf(v), sd = Math.sqrt(avgOf(v.map(x => (x - mean) ** 2)));
         st[k] = { b: +clamp(Math.exp(mean), 0.85, 1.2).toFixed(3), sd: +sd.toFixed(3), n: v.length };
@@ -3180,7 +3223,7 @@ async function verifyLoad() {
         getJSON(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${S0[0]}&longitude=${S0[1]}&models=${WIND_MODELS.join(",")}` +
           `&hourly=wind_speed_10m,wind_speed_10m_previous_day1,wind_direction_10m_previous_day1&past_days=14&forecast_days=2&timezone=UTC&wind_speed_unit=kn`, 2)]);
       const obs = {};
-      txt.trim().split("\n").slice(1).forEach(l => { const [, v, s, d] = l.split(","); if (v && s && s !== "M") { const k = v.slice(0, 13).replace(" ", "T"); if (obs[k] == null) obs[k] = [+s, d && d !== "M" ? +d : null]; } });
+      txt.trim().split("\n").slice(1).forEach(l => { const [, v, s, d] = l.split(","); if (v && s && s !== "M" && okV(+s, 80)) { const k = v.slice(0, 13).replace(" ", "T"); if (obs[k] == null) obs[k] = [+s, d && d !== "M" ? +d : null]; } });
       const T = f.hourly.time, lh = t => +new Date(t + ":00Z").toLocaleString("sv-SE", { timeZone: BASE.tz }).slice(11, 13);
       const P1 = m => f.hourly["wind_speed_10m_previous_day1_" + m], D1 = m => f.hourly["wind_direction_10m_previous_day1_" + m];
       const med = v => { const s = v.filter(x => x != null).sort((a, b) => a - b); return s.length >= 3 ? s[s.length >> 1] : null; };
@@ -3346,7 +3389,7 @@ function saveSizeRep(o, obs, src = REP_SRC) {
   // at = cuándo se envió (hora de Chile) · src = de dónde viene lo visto («agua» o «camara»)
   // sg: lo que habría mostrado el cálculo con la forma real (modo sombra), para compararlo con sh
   const ctx = { sh: +(o.a.hb * MID).toFixed(2), ...(o.a.hbGeo != null ? { sg: +(o.a.hbGeo * MID).toFixed(2) } : {}), v: APP_V, ...(o.tideN != null ? { tn: +o.tideN.toFixed(2) } : {}),
-    ws: Math.round(o.wind.s), wk: o.a.wind.k, at: tzKey(Date.now()), src: src === "camara" ? "camara" : "agua" };
+    ...(o.wind.miss ? {} : { ws: Math.round(o.wind.s), wk: o.a.wind.k }), at: tzKey(Date.now()), src: src === "camara" ? "camara" : "agua" };
   reps.push({ t: o.t, raw: o.a.hb / (CAL * (o.a.dc || 1)), obs, d: Math.round(o.a.dom.d || 0), p: +(o.a.dom.p || 0).toFixed(1), ...mod, ...ctx });
   store.set(SPOT.repKey, reps.slice(-60));
   recompute();
