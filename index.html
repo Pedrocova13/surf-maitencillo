@@ -3102,7 +3102,7 @@ function zoneSpot(z) {
 function goZone(z) { if (z !== ZONE) setSpot(zoneSpot(z)); }
 
 const MID = 0.925; // centro del rango mostrado (0.8–1.05)
-const APP_V = 102;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
+const APP_V = 103;  // versión de la app (igual que la caché de sw.js): va en cada reporte para separar antes y después de cada cambio
 // ajuste de tamaño de un spot según tus reportes y los de todos los que usan la app
 function calFor(key) {
   // los tuyos cuentan 3 veces (tú sabes lo que viste); los de los demás, una
@@ -3357,7 +3357,7 @@ function applyCalibration() {
   const clr = $("rep-clear");
   if (clr) clr.addEventListener("click", () => {
     if (clr.dataset.sure) { store.set(SPOT.repKey, []); store.set(SPOT.repKey + ".peel", []); recompute(); }
-    else { clr.dataset.sure = 1; clr.textContent = "Toca otra vez para borrar"; }
+    else { clr.dataset.sure = 1; clr.textContent = "Toca otra vez para borrar (solo en este teléfono)"; }
   });
 }
 function recompute() {
@@ -3460,7 +3460,11 @@ $("undo-btn").addEventListener("click", () => {
   if (!u || !u.saved) return;
   UNDO = null;
   for (const [k, v] of Object.entries(u.raw)) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
-  clearTimeout(shareTimer); sharePush(); // si ya se había mandado, el servidor lo borra
+  // orden explícita al servidor: borrar tus reportes de esa playa a esa hora (si había uno de antes, se vuelve a subir tal cual)
+  const q = (store.get("abanico.del") || []).filter(e => !(e.s === u.spot && e.t === u.t));
+  q.push({ s: u.spot, t: u.t });
+  try { localStorage.setItem("abanico.del", JSON.stringify(q.slice(-20))); } catch {}
+  clearTimeout(shareTimer); sharePush();
   if (u.spot !== spotId && SPOTS[u.spot]) setSpot(u.spot);
   recompute(); renderSessions();
   // se vuelve a abrir el reporte en la misma hora, para marcarlo bien
@@ -6214,7 +6218,9 @@ function sharePayload() {
     const g = notes.filter(n => n.spot === k && repNew(n) && CROWD_OBS[n.gente] != null && typeof n.gs === "number").map(n => ({ t: n.t, gente: n.gente, gs: n.gs }));
     if (s.length || p.length || g.length) reps[k] = { s: s.slice(-60), p: p.slice(-60), g: g.slice(-60) };
   }
-  return { name: (PREFS.name || "").replace(/[<>&"'`]/g, "").trim().slice(0, 20), plans: myPlans().slice(-10).map(p => ({ s: p.s, t: p.t })), reps,
+  // del: los reportes que deshiciste (el servidor solo borra cuando se lo pide esto; ya no borra lo que falte en el teléfono)
+  const del = (store.get("abanico.del") || []).filter(e => e && ALL_SPOTS[e.s] && typeof e.t === "string").slice(-20);
+  return { name: (PREFS.name || "").replace(/[<>&"'`]/g, "").trim().slice(0, 20), plans: myPlans().slice(-10).map(p => ({ s: p.s, t: p.t })), reps, ...(del.length ? { del } : {}),
     acc: myAcc().filter(repNew).slice(-80), rate: myRate().filter(repNew).slice(-80), live: myLive().slice(-5).map(x => ({ s: x.s, at: x.at, tam: x.tam || null, como: x.como || null, gente: x.gente || null })) };
 }
 async function sharePush(force) {
@@ -6225,7 +6231,11 @@ async function sharePush(force) {
   try {
     const d = devInfo();
     const r = await fetch("/api/shared", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: d.id, key: d.key, ...body }) });
-    if (r.ok) try { localStorage.setItem("abanico.sent", txt); } catch {}
+    if (r.ok) {
+      try { localStorage.setItem("abanico.sent", txt); } catch {}
+      // los borrados ya llegaron: se sacan de la cola (si fallaba, se vuelven a pedir en la próxima subida)
+      if (body.del) { const sentD = new Set(body.del.map(e => e.s + "|" + e.t)); try { localStorage.setItem("abanico.del", JSON.stringify((store.get("abanico.del") || []).filter(e => !sentD.has(e.s + "|" + e.t)))); } catch {} }
+    }
     else sharePushedOnce = false; // se reintenta en la próxima revisión
     return r.ok;
   } catch { sharePushedOnce = false; return false; } // sin señal: se sube cuando vuelva
@@ -6284,7 +6294,7 @@ async function ownerStats() {
     `<p class="os-h">Por playa</p><div class="os-spots">${j.spots.length ? j.spots.map(x => `<div><span>${nm(x.s)}</span><b>${x.n}<small> · ${x.p} pers.</small></b><i style="--w:${Math.round(x.n / sMax * 100)}%"></i></div>`).join("") : `<p class="note">Todavía no hay reportes.</p>`}</div>` +
     `<p class="os-h">Teléfonos con la app</p><div class="os-kpi os-kpi3">${[["En total", j.phones], ["Activos 7 días", j.phonesWeek], ["Avisos playa 12 h", j.live]].map(([k, v]) => `<div><i>${k}</i><b>${v}</b></div>`).join("")}</div>` +
     (j.last.length ? `<p class="os-h">Últimos reportes</p><div class="os-last">${j.last.map(x => `<div><span class="os-w">${dayLabel(x.t.slice(0, 10))}<br>${x.t.slice(11, 16)}</span><span><span><b>${nm(x.s)}</b> · ${escH(x.name || "Alguien")}</span><small>${det(x)}</small></span></div>`).join("")}</div>` : "") +
-    `<p class="note">Un reporte = una sesión reportada (una persona, una playa y una hora). Se cuentan los que siguen guardados en los teléfonos.</p>`;
+    `<p class="note">Un reporte = una sesión reportada (una persona, una playa y una hora). Se cuentan todos los que llegaron al servidor: solo se borran con «Deshacer», no al borrar la app ni al cambiar de teléfono.</p>`;
 }
 $("owner-btn").addEventListener("click", () => {
   openSheet("Soy el dueño", "", `<p>Pon tu clave de dueño. Desde ahí, tus reportes de este teléfono pesan 5 veces en el pronóstico de todos.</p>` +

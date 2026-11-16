@@ -20,6 +20,8 @@ const out = (data, status = 200, extra = {}) => new Response(JSON.stringify(data
 const isoAgo = ms => new Date(Date.now() - ms).toISOString().slice(0, 16);
 // reportes reiniciados: lo de antes de esta fecha no se usa (igual que en la app)
 const REP_RESET = "2026-11-01T00:00";
+// tipos de fila que son REPORTES (s tamaño · p cómo rompía · g gente · a acierto · r cómo estuvo): solo se agregan
+const REP_K = ["s", "p", "g", "a", "r"], REP_KS = REP_K.map(k => `'${k}'`).join(",");
 const since = ms => { const a = isoAgo(ms); return a > REP_RESET ? a : REP_RESET; };
 
 async function sha(s) {
@@ -107,12 +109,21 @@ async function post(request, db, env) {
   const old = new Map((await db.prepare("SELECT k, s, t, v FROM item WHERE dev = ?").bind(b.id).all()).results.map(x => [`${x.k}|${x.s}|${x.t}`, x.v]));
   const now_ = rows(b), keep = new Set(), st = [];
   st.push(db.prepare("INSERT INTO dev (id, h, name, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = ?3, at = ?4").bind(b.id, h, name, now));
+  // borrar a pedido («Deshacer» en la app): b.del = [{ s: spot, t: hora }] → se borran los reportes de ESTE teléfono
+  // en esa playa y esa hora. Es la ÚNICA forma de borrar un reporte (va antes, por si el teléfono lo vuelve a mandar corregido).
+  for (const e of arr(b.del).filter(e => e && SPOTS.includes(e.s) && isT(e.t)).slice(0, 20)) {
+    st.push(db.prepare(`DELETE FROM item WHERE dev = ? AND s = ? AND t = ? AND k IN (${REP_KS})`).bind(b.id, e.s, e.t));
+    for (const k of REP_K) old.delete(`${k}|${e.s}|${e.t}`);
+  }
   for (const x of now_) {
     const key = `${x.k}|${x.s}|${x.t}`;
     keep.add(key);
     if (old.get(key) !== x.v) st.push(db.prepare("INSERT OR REPLACE INTO item (dev, k, s, t, v, at) VALUES (?, ?, ?, ?, ?, ?)").bind(b.id, x.k, x.s, x.t, x.v, now));
   }
-  for (const key of old.keys()) if (!keep.has(key)) { const [k, s, t] = key.split("|"); st.push(db.prepare("DELETE FROM item WHERE dev = ? AND k = ? AND s = ? AND t = ?").bind(b.id, k, s, t)); }
+  // los REPORTES nunca se borran porque falten en el teléfono (app borrada, datos limpiados, teléfono nuevo,
+  // o la app que guarda solo los últimos 60): el servidor solo agrega o corrige.
+  // Lo que sí sigue al teléfono: avisos desde la playa y planes «voy» (al sacarlos, se cancelan).
+  for (const key of old.keys()) if (!keep.has(key)) { const [k, s, t] = key.split("|"); if (!REP_K.includes(k)) st.push(db.prepare("DELETE FROM item WHERE dev = ? AND k = ? AND s = ? AND t = ?").bind(b.id, k, s, t)); }
   // de vez en cuando se borra lo muy viejo
   if (Math.random() < 0.02) st.push(db.prepare("DELETE FROM item WHERE t < ?").bind(isoAgo(400 * 864e5)));
   // los reportes de antes del reinicio se borran
